@@ -12,6 +12,17 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
+      - name: Unzip project files
+        run: |
+          python3 - <<'PY'
+          import zipfile, os
+          for fname in os.listdir('.'):
+              if fname.endswith('.zip'):
+                  with zipfile.ZipFile(fname, 'r') as zip_ref:
+                      zip_ref.extractall(".")
+                  print(f"Açılan ZIP: {fname}")
+          PY
+
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -24,18 +35,11 @@ jobs:
           flutter-version: "3.24.x"
           channel: "stable"
 
-      - name: Scaffold Android project if missing
-        run: |
-          if [ ! -d "android" ]; then
-            flutter create --org com.example.obd --project-name peugeot_obd_pro .
-          fi
-
-      - name: Configure Android Manifest for cleartext Wi-Fi & internet
+      - name: Configure Android Manifest for cleartext Wi-Fi
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          if manifest.exists():
+          for manifest in Path(".").glob("**/AndroidManifest.xml"):
               text = manifest.read_text(encoding="utf-8")
               perms = '\n    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>'
               if "android.permission.INTERNET" not in text and "<application" in text:
@@ -43,19 +47,24 @@ jobs:
               if "android:usesCleartextTraffic=" not in text and "<application" in text:
                   text = text.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
               manifest.write_text(text, encoding="utf-8")
+              print("Manifest güncellendi:", manifest)
           PY
 
-      - name: Install dependencies
-        run: flutter pub get
-
-      - name: Analyze code
-        run: flutter analyze || true
-
-      - name: Build release APK
-        run: flutter build apk --release
+      - name: Auto-locate Project & Build
+        run: |
+          PROJECT_DIR=$(find . -name "pubspec.yaml" -exec dirname {} \;)
+          echo "Proje kökü bulundu: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          
+          flutter pub get
+          flutter analyze || true
+          flutter build apk --release
+          
+          # Derlenen APK'yı workspace köküne kopyala
+          cp build/app/outputs/flutter-apk/app-release.apk /home/runner/work/obd/obd/app-release.apk || true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: peugeot-206-car-scanner-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: app-release.apk

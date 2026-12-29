@@ -1,0 +1,61 @@
+name: Build Flutter APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.24.x"
+          channel: "stable"
+
+      - name: Scaffold Android project if missing
+        run: |
+          if [ ! -d "android" ]; then
+            flutter create --org com.example.obd --project-name peugeot_obd_pro .
+          fi
+
+      - name: Configure Android Manifest for cleartext Wi-Fi & internet
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              text = manifest.read_text(encoding="utf-8")
+              perms = '\n    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>'
+              if "android.permission.INTERNET" not in text and "<application" in text:
+                  text = text.replace("<application", perms + "\n    <application", 1)
+              if "android:usesCleartextTraffic=" not in text and "<application" in text:
+                  text = text.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+              manifest.write_text(text, encoding="utf-8")
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze code
+        run: flutter analyze || true
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: peugeot-206-car-scanner-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
